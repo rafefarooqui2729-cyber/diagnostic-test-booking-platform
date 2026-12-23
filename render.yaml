@@ -1,0 +1,49 @@
+# Render Free Web Service + Supabase (PostgreSQL + private Storage).
+# No paid Render disk is needed: encrypted files live in the private Supabase bucket.
+# Set secrets (APP_URL, DATABASE_URL, JWT_SECRET, FILE_ENCRYPTION_KEY,
+# SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) in the Render dashboard, never in this file.
+services:
+  - type: web
+    name: carepoint-diagnostics
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.19.0
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: HOSTNAME
+        value: 0.0.0.0
+      - key: DATABASE_POOL_MAX
+        value: "5"
+      - key: MAX_UPLOAD_MB
+        value: "5"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: STORAGE_DRIVER
+        value: supabase
+      - key: SUPABASE_STORAGE_BUCKET
+        value: diagnostic-private-files
+      - key: ALLOW_DEMO_SEED
+        value: "false"
+      - key: ALLOW_DEMO_LOGIN
+        value: "false"
+      - key: DEV_EMAIL_PREVIEW
+        value: "false"
+      - key: APP_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: FILE_ENCRYPTION_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false

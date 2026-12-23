@@ -1,0 +1,15 @@
+# Automatic HTTPS (Let's Encrypt) + hardened reverse proxy for the Next.js app.
+# The Host and X-Forwarded-* headers are overwritten (never appended from untrusted clients)
+# because the app's CSRF Origin check and IP rate limiting depend on them.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	header {
+		-Server
+	}
+	reverse_proxy {$SITE_UPSTREAM} {
+		header_up Host {host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {host}
+	}
+}

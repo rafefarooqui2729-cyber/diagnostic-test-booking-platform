@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FieldsForm } from "@/components/forms";
+import { OrderTimeline } from "@/components/order-timeline";
+import { Pagination, StatusBadge } from "@/components/ui";
+import { api, ApiClientError } from "@/lib/client";
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: vi.fn() }), useSearchParams: () => new URLSearchParams("next=/dashboard/upload"), usePathname: () => "/" }));
+vi.mock("next/link", () => ({ default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => <a href={href} {...p}>{children}</a> }));
+
+const jsonResponse = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
+
+beforeEach(() => push.mockReset());
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+describe("login form", () => {
+  it("submits credentials to the backend and redirects to the requested page", async () => {
+    const { LoginForm } = await import("@/app/(site)/auth-forms");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(() => jsonResponse({ success: true, data: { role: "patient" } }));
+    render(<LoginForm />);
+    await userEvent.type(screen.getByLabelText("Email"), "patient@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "Demo@12345");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard/upload"));
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/auth/login", expect.objectContaining({ method: "POST", body: JSON.stringify({ email: "patient@example.com", password: "Demo@12345" }) }));
+  });
+  it("shows the server error and never redirects on failure", async () => {
+    const { LoginForm } = await import("@/app/(site)/auth-forms");
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => jsonResponse({ success: false, message: "Invalid email or password" }, 401));
+    render(<LoginForm />);
+    await userEvent.type(screen.getByLabelText("Email"), "a@b.co");
+    await userEvent.type(screen.getByLabelText("Password"), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Invalid email or password");
+    expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe("registration form", () => {
+  it("renders field-level validation errors returned by the API and does not claim success", async () => {
+    const { RegisterForm } = await import("@/app/(site)/auth-forms");
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => jsonResponse({ success: false, message: "Validation failed", errors: [{ field: "password", message: "Include a symbol" }] }, 422));
+    render(<RegisterForm />);
+    await userEvent.type(screen.getByLabelText("Full name"), "Test User");
+    await userEvent.type(screen.getByLabelText("Email"), "t@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "Abcdefghij1");
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByText("Include a symbol")).toBeTruthy();
+    expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe("api client", () => {
+  it("maps network failures to a friendly error and retries safe GETs once", async () => {
+    const f = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
+    await expect(api("/catalog/tests")).rejects.toMatchObject({ status: 0, message: expect.stringContaining("Network error") });
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+  it("does not retry writes", async () => {
+    const f = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
+    await expect(api("/orders", { body: {} })).rejects.toBeInstanceOf(ApiClientError);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("shared components", () => {
+  it("FieldsForm blocks double submits and shows loading state", async () => {
+    let resolve!: () => void;
+    const onSubmit = vi.fn(() => new Promise<void>((r) => (resolve = r)));
+    render(<FieldsForm fields={[{ name: "name", label: "Name" }]} onSubmit={onSubmit} submitLabel="Save" />);
+    await userEvent.type(screen.getByLabelText("Name"), "x");
+    const btn = screen.getByRole("button", { name: "Save" });
+    await userEvent.click(btn);
+    await userEvent.click(btn);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect((btn as HTMLButtonElement).disabled).toBe(true);
+    resolve();
+    await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
+  });
+  it("Pagination calls back with the next page", async () => {
+    const on = vi.fn();
+    render(<Pagination meta={{ page: 1, totalPages: 3, total: 30 }} onPage={on} />);
+    await userEvent.click(screen.getByLabelText("Next page"));
+    expect(on).toHaveBeenCalledWith(2);
+  });
+  it("StatusBadge humanises statuses", () => {
+    render(<StatusBadge status="pending_confirmation" />);
+    expect(screen.getByText("Pending Confirmation")).toBeTruthy();
+  });
+  it("OrderTimeline shows progress and the cancelled state, skipping staff steps for lab visits", () => {
+    const h = [{ id: "1", toStatus: "pending_confirmation" as const, remarks: null, createdAt: new Date().toISOString() }, { id: "2", toStatus: "confirmed" as const, remarks: null, createdAt: new Date().toISOString() }];
+    const { rerender } = render(<OrderTimeline status="confirmed" method="lab" history={h} />);
+    expect(screen.queryByText("Staff On The Way")).toBeNull();
+    expect(screen.getByLabelText("Order progress").querySelector("[aria-current=step]")?.textContent).toContain("Confirmed");
+    rerender(<OrderTimeline status="cancelled" method="home" history={h} />);
+    expect(screen.getByText(/was cancelled/)).toBeTruthy();
+  });
+});

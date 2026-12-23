@@ -1,0 +1,26 @@
+# Security architecture
+
+| Area | Implementation |
+|---|---|
+| Passwords | bcryptjs cost 12; policy ≥10 chars with upper, lower, digit, symbol; account lock for 15 min after 5 failed logins; constant-time-ish unknown-user handling |
+| Sessions | JWT (HS256) in `dx_session` cookie: `HttpOnly`, `SameSite=Lax`, `Secure` when `COOKIE_SECURE=true`; the JWT only carries a session id – validity is checked against the `sessions` table on every request, so logout, password reset, role change and disabling an account revoke access immediately |
+| CSRF | SameSite=Lax cookies + `Origin` must match `Host` on every non-GET request |
+| Authorisation | Every route declares allowed roles; services re-check ownership (`user_id = session user`) and return 404 for foreign resources; staff queries are scoped by `staff_id`; lab admins cannot see or modify admin accounts; role changes are super-admin only; self role/status change is blocked |
+| Input | Zod validation on all bodies; UUID validation on all ids; Drizzle parameterised queries (no string-built SQL with user input; LIKE wildcards escaped); CSV export neutralises formula injection; HTML invoice output is escaped |
+| Uploads | `Content-Length` early rejection before buffering, extension allow-list (jpg/jpeg/png/pdf), trimmed/normalised filename, declared MIME must match, **magic-byte signature check**, size limit (`MAX_UPLOAD_MB`), sanitised display name, server-generated storage key with strict regex (no traversal), per-user upload rate limit, duplicate open submissions blocked (also by a partial unique index) |
+| Files at rest | AES-256-GCM encryption with dedicated `FILE_ENCRYPTION_KEY` (production refuses to fall back to `JWT_SECRET`), stored either outside `public/` (`STORAGE_DRIVER=local`) or in private Supabase Storage bucket `diagnostic-private-files` (`STORAGE_DRIVER=supabase`, HTTPS enforced in production, server-only `SUPABASE_SERVICE_ROLE_KEY`). Served only via authorised API routes with `Cache-Control: private, no-store`, `nosniff`, and a sandboxing CSP; prescription downloads also verify `file_sha256` integrity; staff/admin views of prescriptions and reports are audit-logged. No public URLs exist |
+| Payments | Secrets only in env; amount always taken from the order; HMAC verification with timing-safe compare; webhook secret & signature required; atomic event claim before processing prevents concurrent duplicate delivery; failed verification is audited |
+| Token single-use | Password-reset and email-verification tokens are row-locked (`FOR UPDATE`) inside a transaction before consumption, so concurrent replays cannot be used twice |
+| Privacy | Consent captured at upload (`consent_at`); in-app notifications and logs contain references, not clinical content; email preview logs contain only subjects; data deletion scrubs identifiers while retaining records |
+| Headers | `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, HSTS; `X-Powered-By` removed |
+| Rate limiting | In-memory fixed window with automatic expired-bucket eviction on login, register, reset, public forms, uploads. Use a shared store (Redis) for multi-instance deployments |
+| Audit | `audit_logs`: auth events, uploads, file views, quote/price/status/assignment/payment/refund/export/user-management actions |
+
+## Automated security tests (`src/tests/security.test.ts`, `auth.test.ts`, `edge-cases.test.ts`, `storage.test.ts`)
+IDOR on prescriptions/files/orders/invoices, anonymous and staff file access, report privacy before release, staff scoping, staff vs catalogue pricing, admin privilege escalation (create admin, promote to super admin, disable super admin), self-promotion, CSRF origin rejection, lockout, expired/invalid/concurrently-used tokens, malformed ID handling, encrypted-at-rest verification, SHA-256 download integrity verification, strict `safeKey` path-traversal rejection, Supabase StorageApiError string/code 404 handling, HTTPS `SUPABASE_URL` and dedicated `FILE_ENCRYPTION_KEY` enforcement in production, oversize `Content-Length`, invoice integrity, concurrent webhook deduplication, and production demo-seed/demo-login refusal.
+
+## Deployment security requirements
+Set `NODE_ENV=production`, `COOKIE_SECURE=true`, `STORAGE_DRIVER=supabase`, `SUPABASE_URL=https://...`, `SUPABASE_SERVICE_ROLE_KEY` (server-only, never `NEXT_PUBLIC_`), generate independent 32-byte `JWT_SECRET` and `FILE_ENCRYPTION_KEY`, back up the key separately from the encrypted files, keep `ALLOW_DEMO_SEED=false`, `ALLOW_DEMO_LOGIN=false`, and `DEV_EMAIL_PREVIEW=false`, leave `diagnostic-private-files` private with no public policies, enable RLS on PostgreSQL tables (or disable the Supabase Data API) so the `anon` key cannot access tables via REST, and ensure the reverse proxy overwrites `X-Forwarded-For` / `X-Forwarded-Host`. Demo accounts (`isDemo=true`) are additionally blocked from login and password reset when `NODE_ENV=production`. Rate limiting is in-memory per process. See `docs/SUPABASE_SETUP.md`, `docs/SUPABASE_RENDER.md`, `docs/DEPLOYMENT.md`, and `docs/BACKUP_RESTORE.md`.
+
+## Not claimed
+No HIPAA/GDPR/DPDP or other regulatory compliance is claimed. Production operators must perform their own legal and security review, add backups, monitoring and a shared rate-limit store, and use HTTPS.
