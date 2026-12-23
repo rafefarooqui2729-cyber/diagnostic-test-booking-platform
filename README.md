@@ -191,3 +191,5 @@ bcrypt password hashing + password policy; HTTP-only SameSite cookies with serve
 * Discount codes and editable notification templates are not implemented – discounts are entered per quotation, and notification text is defined in code.
 * Rate limiting and lockout counters for IPs are in-memory (per process).
 * Access tokens are 8-hour sessions with server-side revocation; there is no refresh-token rotation.
+#   d i a g n o s t i c - t e s t - b o o k i n g - p l a t f o r m  
+ 
