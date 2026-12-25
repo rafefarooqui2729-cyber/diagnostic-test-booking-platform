@@ -8,8 +8,8 @@ import { GET as rxFile } from "@/app/api/v1/prescriptions/[id]/file/route";
 import { POST as reportUpload } from "@/app/api/v1/admin/orders/[id]/report/route";
 import { GET as reportGet } from "@/app/api/v1/orders/[id]/report/route";
 import { config } from "@/server/config";
-import { resetSupabaseClientCache } from "@/server/supabase";
-import { newStorageKey, safeKey, storage } from "@/server/storage";
+import { classifySupabaseKey, createSecretKeyFetch, getSupabaseAdmin, resetSupabaseClientCache } from "@/server/supabase";
+import { newStorageKey, safeKey, storage, validateUpload } from "@/server/storage";
 import { resetDatabase, seedDemo } from "@/server/seed";
 import { call, loginAs, pdfBuffer, rxForm } from "./helpers";
 
@@ -169,6 +169,48 @@ describe("Supabase encrypted storage adapter", () => {
     state.getError = null;
     state.removeError = { message: "backend error" };
     await expect(storage.remove(key)).resolves.toBeUndefined(); // best-effort cleanup
+
+    // Classified upload error messages (safe, no secrets leaked)
+    state.removeError = null;
+    state.putError = { message: "Access denied", status: 403, statusCode: "403", code: "AccessDenied" };
+    await expect(storage.put(key, pdfBuffer("auth"))).rejects.toMatchObject({ status: 502, message: expect.stringMatching(/authentication/i) });
+    state.putError = { message: "Bucket not found", status: 404, statusCode: "404", code: "NoSuchBucket" };
+    await expect(storage.put(key, pdfBuffer("bucket"))).rejects.toMatchObject({ status: 502, message: expect.stringMatching(/bucket/i) });
+    state.putError = { message: "mime type application/octet-stream is not supported", status: 415, statusCode: "415", code: "InvalidMimeType" };
+    await expect(storage.put(key, pdfBuffer("mime"))).rejects.toMatchObject({ status: 502, message: expect.stringMatching(/file type/i) });
+    state.putError = { message: "The object exceeded the maximum allowed size", status: 413, statusCode: "413", code: "EntityTooLarge" };
+    await expect(storage.put(key, pdfBuffer("big"))).rejects.toMatchObject({ status: 413 });
+  });
+
+  it("supports sb_secret_ keys safely without Bearer header and rejects sb_publishable_ keys", async () => {
+    expect(classifySupabaseKey("sb_secret_test_example")).toBe("secret");
+    expect(classifySupabaseKey("sb_publishable_test_example")).toBe("publishable");
+    expect(classifySupabaseKey("eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig")).toBe("legacy_jwt");
+    expect(classifySupabaseKey("random")).toBe("unknown");
+
+    // Verify custom fetch strips Authorization: Bearer sb_secret_... and keeps apikey
+    let captured: Headers | undefined;
+    const wrapped = createSecretKeyFetch("sb_secret_demo_only", async (_input, init) => {
+      captured = new Headers(init?.headers);
+      return new Response("ok");
+    });
+    await wrapped("https://example.supabase.co/storage/v1/object/diagnostic-private-files/a", {
+      headers: { apikey: "sb_secret_demo_only", Authorization: "Bearer sb_secret_demo_only" },
+    });
+    expect(captured?.get("apikey")).toBe("sb_secret_demo_only");
+    expect(captured?.get("authorization")).toBeNull();
+
+    // Reject publishable key for server-side private storage
+    useSupabase();
+    env.SUPABASE_SERVICE_ROLE_KEY = "sb_publishable_wrong_key";
+    resetSupabaseClientCache();
+    expect(() => getSupabaseAdmin()).toThrow(/secret key/i);
+
+    // Accept image/jpg alias when JPEG magic bytes are valid, still reject spoofed content
+    const validJpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+    const ok = await validateUpload(new File([new Uint8Array(validJpg)], "rx.jpg", { type: "image/jpg" }));
+    expect(ok.mime).toBe("image/jpeg");
+    await expect(validateUpload(new File(["not-a-jpg"], "rx.jpg", { type: "image/jpg" }))).rejects.toMatchObject({ status: 415 });
   });
 
   it("enforces HTTPS SUPABASE_URL and dedicated FILE_ENCRYPTION_KEY in production", async () => {

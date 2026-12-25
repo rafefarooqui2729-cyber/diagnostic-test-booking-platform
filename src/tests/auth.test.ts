@@ -3,9 +3,12 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { db, pool } from "@/db";
 import { authTokens, users } from "@/db/schema";
 import { POST as register } from "@/app/api/v1/auth/register/route";
+import { POST as demoVerify } from "@/app/api/v1/auth/demo-verify-email/route";
 import { POST as login } from "@/app/api/v1/auth/login/route";
 import { POST as logout } from "@/app/api/v1/auth/logout/route";
 import { GET as me } from "@/app/api/v1/auth/me/route";
+import { GET as profileGet } from "@/app/api/v1/profile/route";
+import { PATCH as adminPatchUser } from "@/app/api/v1/admin/users/[id]/route";
 import { POST as forgot } from "@/app/api/v1/auth/forgot-password/route";
 import { POST as reset } from "@/app/api/v1/auth/reset-password/route";
 import { GET as adminStats } from "@/app/api/v1/admin/stats/route";
@@ -96,6 +99,67 @@ describe("authentication", () => {
     await db.insert(authTokens).values({ userId: u.id, type: "password_reset", tokenHash: sha256(raw), expiresAt: new Date(Date.now() - 1000) });
     const r = await call(reset, { body: { token: raw, password: "Valid!Passw0rd12" } });
     expect(r.status).toBe(400);
+  });
+
+  it("reports honestly when SMTP is unset and keeps demo verification strictly opt-in", async () => {
+    const env = process.env as Record<string, string | undefined>;
+    const prevSmtp = env.SMTP_HOST;
+    const prevDemo = env.ALLOW_DEMO_EMAIL_VERIFICATION;
+    try {
+      delete env.SMTP_HOST;
+      delete env.ALLOW_DEMO_EMAIL_VERIFICATION;
+      const r = await call(register, { body: { name: "No Smtp", email: "nosmtp@example.com", password: "Str0ng!Passw0rd", acceptTerms: true } });
+      expect(r.status).toBe(201);
+      expect(r.body.data.verificationEmailSent).toBe(false);
+      expect(r.body.data.demoVerificationAvailable).toBe(false);
+      expect(r.body.message).not.toMatch(/check your email|sent you/i);
+      expect(JSON.stringify(r.body)).not.toMatch(/token|passwordHash/i);
+      const cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
+
+      // Profile flags reflect disabled demo verification
+      const p1 = await call(profileGet, { cookie });
+      expect(p1.body.data.emailDeliveryConfigured).toBe(false);
+      expect(p1.body.data.demoVerificationAvailable).toBe(false);
+      expect(p1.body.data.emailVerified).toBe(false);
+
+      // Blocked when unauthenticated or when ALLOW_DEMO_EMAIL_VERIFICATION is not true
+      expect((await call(demoVerify, { method: "POST" })).status).toBe(401);
+      expect((await call(demoVerify, { cookie, method: "POST" })).status).toBe(403);
+
+      // Blocked when SMTP is configured even if flag is enabled
+      env.ALLOW_DEMO_EMAIL_VERIFICATION = "true";
+      env.SMTP_HOST = "smtp.example.invalid";
+      expect((await call(demoVerify, { cookie, method: "POST" })).status).toBe(409);
+
+      // Allowed ONLY when flag is explicitly true AND SMTP is unset
+      delete env.SMTP_HOST;
+      const ok = await call(demoVerify, { cookie, method: "POST" });
+      expect(ok.status).toBe(200);
+      expect(ok.body.data.emailVerified).toBe(true);
+      const [u] = await db.select().from(users).where(eq(users.email, "nosmtp@example.com"));
+      expect(u.emailVerified).toBe(true);
+      const [tok] = await db.select().from(authTokens).where(eq(authTokens.userId, u.id));
+      expect(tok.usedAt).not.toBeNull();
+      const auditRows = await db.execute(`select count(*)::int c from audit_logs where action = 'auth.demo_email_verified'`);
+      expect((auditRows.rows[0] as { c: number }).c).toBeGreaterThan(0);
+    } finally {
+      if (prevSmtp === undefined) delete env.SMTP_HOST; else env.SMTP_HOST = prevSmtp;
+      if (prevDemo === undefined) delete env.ALLOW_DEMO_EMAIL_VERIFICATION; else env.ALLOW_DEMO_EMAIL_VERIFICATION = prevDemo;
+    }
+  });
+
+  it("allows admins to manually verify managed accounts but blocks self-verification", async () => {
+    const r = await call(register, { body: { name: "Manual Verify", email: "manual@example.com", password: "Str0ng!Passw0rd", acceptTerms: true } });
+    expect(r.status).toBe(201);
+    const uid = r.body.data.id as string;
+    const admin = await loginAs("admin@example.com");
+    const [adminRow] = await db.select().from(users).where(eq(users.email, "admin@example.com"));
+    expect((await call(adminPatchUser, { cookie: admin, method: "PATCH", params: { id: adminRow.id }, body: { emailVerified: true } })).status).toBe(403);
+    const ok = await call(adminPatchUser, { cookie: admin, method: "PATCH", params: { id: uid }, body: { emailVerified: true } });
+    expect(ok.status).toBe(200);
+    expect(ok.body.data.emailVerified).toBe(true);
+    const auditRows = await db.execute(`select count(*)::int c from audit_logs where action = 'user.email_verified_manual'`);
+    expect((auditRows.rows[0] as { c: number }).c).toBeGreaterThan(0);
   });
 
   it("denies patients access to the admin dashboard API", async () => {

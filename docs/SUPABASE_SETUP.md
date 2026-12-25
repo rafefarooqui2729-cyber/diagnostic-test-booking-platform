@@ -57,12 +57,15 @@ Go to *Storage* in the Supabase Dashboard and verify your bucket:
 Go to *Project Settings → API* (or *API Keys*):
 
 - **`SUPABASE_URL`** — Project URL (`https://<project-ref>.supabase.co`). Must start with `https://` in production.
-- **`SUPABASE_SERVICE_ROLE_KEY`** — the **service_role / secret** key.
+- **`SUPABASE_SERVICE_ROLE_KEY`** — supports **both** the newer **`sb_secret_...`** secret API key and the legacy JWT **`service_role`** key (`eyJ...`).
+  - When `sb_secret_...` is used, `src/server/supabase.ts` automatically sends it **only** in the `apikey` header (never as `Authorization: Bearer sb_secret_...`), fixing compatibility with Supabase Storage.
+  - `sb_publishable_...` / `anon` keys are **explicitly rejected** (`503`) because private bucket writes require a server-side secret key.
   - **Server-only!** Set it only in Render's Environment Variables dashboard (or your untracked local `.env`).
   - **Never** prefix with `NEXT_PUBLIC_`.
   - **Never** commit it to Git or expose it to client components or logs.
 - **`SUPABASE_STORAGE_BUCKET`** — `diagnostic-private-files`.
 - **`STORAGE_DRIVER`** — `supabase` on Render; keep `local` for local development.
+- **Email verification without SMTP:** Leave `ALLOW_DEMO_EMAIL_VERIFICATION=false` in strict production (admins can manually verify accounts in **Admin → Users**). For an intentional no-SMTP portfolio demo using fictional accounts only, you may set `ALLOW_DEMO_EMAIL_VERIFICATION=true` — signed-in users then get a **Verify for demo** button on their dashboard (audited; disabled automatically if SMTP is configured). Keep `ALLOW_DEMO_LOGIN=false` and `ALLOW_DEMO_SEED=false`.
 
 ---
 

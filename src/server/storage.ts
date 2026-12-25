@@ -45,11 +45,32 @@ function isSupabaseNotFound(error: { message?: string; status?: number; statusCo
   return /\bnot found\b/i.test(error.message ?? "");
 }
 
-function logStorageError(op: string, error: { status?: number; statusCode?: number | string; code?: string } | null | undefined) {
-  const code = error?.code || error?.statusCode || error?.status || "unknown";
-  // Never log object keys, URLs, tokens or patient details.
-  console.error(`[storage:supabase] ${op} failed (status=${String(code)})`);
+function classifyStorageError(error: { message?: string; status?: number; statusCode?: number | string; code?: string } | null | undefined): { code: string; reason: string; status: number; clientMessage: string } {
+  const statusNum = Number(error?.status ?? error?.statusCode ?? 0);
+  const code = String(error?.code || error?.statusCode || error?.status || "unknown");
+  const msg = error?.message ?? "";
+  if (statusNum === 401 || statusNum === 403 || code === "AccessDenied" || code === "InvalidJWT" || /unauthori[sz]ed|invalid.*key|invalid jwt|access denied|row-level security/i.test(msg)) {
+    return { code, reason: "auth_or_policy", status: 502, clientMessage: "Document storage authentication failed. Please contact the administrator." };
+  }
+  if (code === "NoSuchBucket" || /bucket not found/i.test(msg)) {
+    return { code, reason: "bucket_missing", status: 502, clientMessage: "Document storage bucket is unavailable. Please contact the administrator." };
+  }
+  if (statusNum === 415 || code === "InvalidMimeType" || /mime type.*not supported/i.test(msg)) {
+    return { code, reason: "mime_rejected", status: 502, clientMessage: "Document storage rejected the encrypted file type. Please contact the administrator." };
+  }
+  if (statusNum === 413 || code === "EntityTooLarge" || /maximum allowed size|payload too large/i.test(msg)) {
+    return { code, reason: "file_too_large", status: 413, clientMessage: "File is too large for document storage." };
+  }
+  return { code, reason: "provider_error", status: 502, clientMessage: "Document storage is temporarily unavailable" };
 }
+
+function logStorageError(op: string, error: { message?: string; status?: number; statusCode?: number | string; code?: string } | null | undefined) {
+  const { code, reason } = classifyStorageError(error);
+  // Never log object keys, URLs, tokens or patient details.
+  console.error(`[storage:supabase] ${op} failed (status=${code}, reason=${reason})`);
+}
+
+let warnedUnsetDriver = false;
 
 class LocalEncryptedStorage implements StorageProvider {
   async put(key: string, data: Buffer) {
@@ -86,7 +107,8 @@ export class SupabaseEncryptedStorage implements StorageProvider {
     });
     if (error) {
       logStorageError("upload", error);
-      throw new ApiError(502, "Document storage is temporarily unavailable");
+      const mapped = classifyStorageError(error);
+      throw new ApiError(mapped.status, mapped.clientMessage);
     }
   }
   async get(key: string) {
@@ -95,7 +117,8 @@ export class SupabaseEncryptedStorage implements StorageProvider {
     if (isSupabaseNotFound(error)) throw notFound("Document");
     if (error || !data) {
       logStorageError("download", error);
-      throw new ApiError(502, "Document storage is temporarily unavailable");
+      const mapped = classifyStorageError(error);
+      throw new ApiError(mapped.status, mapped.clientMessage);
     }
     return decrypt(Buffer.from(await data.arrayBuffer()));
   }
@@ -109,7 +132,13 @@ export class SupabaseEncryptedStorage implements StorageProvider {
 
 const local = new LocalEncryptedStorage();
 const supabase = new SupabaseEncryptedStorage();
-const active = (): StorageProvider => (config.storageDriver === "supabase" ? supabase : local);
+const active = (): StorageProvider => {
+  if (config.isProd && !process.env.STORAGE_DRIVER?.trim() && !warnedUnsetDriver) {
+    warnedUnsetDriver = true;
+    console.warn("[storage] STORAGE_DRIVER is not set in production; defaulting to local disk (ephemeral on Render). Set STORAGE_DRIVER=supabase for Supabase Storage.");
+  }
+  return config.storageDriver === "supabase" ? supabase : local;
+};
 
 export const storage: StorageProvider = {
   put: (key, data) => active().put(key, data),
@@ -118,9 +147,9 @@ export const storage: StorageProvider = {
 };
 export const newStorageKey = (folder: "prescriptions" | "reports") => `${folder}/${randomUUID()}.bin`;
 
-const ALLOWED: Record<string, { mime: string; sig: (b: Buffer) => boolean }> = {
-  jpg: { mime: "image/jpeg", sig: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
-  jpeg: { mime: "image/jpeg", sig: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+const ALLOWED: Record<string, { mime: string; aliases?: string[]; sig: (b: Buffer) => boolean }> = {
+  jpg: { mime: "image/jpeg", aliases: ["image/jpg", "image/pjpeg"], sig: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  jpeg: { mime: "image/jpeg", aliases: ["image/jpg", "image/pjpeg"], sig: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
   png: { mime: "image/png", sig: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
   pdf: { mime: "application/pdf", sig: (b) => b.subarray(0, 5).toString("latin1") === "%PDF-" },
 };
@@ -147,7 +176,9 @@ export async function validateUpload(file: unknown): Promise<ValidatedUpload> {
   const ext = (rawName.split(".").pop() || "").toLowerCase().trim();
   const rule = ALLOWED[ext];
   if (!rule) throw new ApiError(415, "Unsupported file type. Allowed: JPG, JPEG, PNG, PDF");
-  if (f.type && f.type !== rule.mime) throw new ApiError(415, "File content type does not match its extension");
+  const declaredMime = f.type.trim().toLowerCase();
+  const mimeOk = !declaredMime || declaredMime === rule.mime || Boolean(rule.aliases?.includes(declaredMime));
+  if (!mimeOk) throw new ApiError(415, "File content type does not match its extension");
   const buffer = Buffer.from(await f.arrayBuffer());
   if (!rule.sig(buffer)) throw new ApiError(415, "File contents do not match the declared file type");
   const name = rawName.replace(/[^\w.\- ]+/g, "_").slice(0, 120).trim() || `upload.${ext}`;

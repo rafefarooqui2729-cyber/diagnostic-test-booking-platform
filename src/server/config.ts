@@ -60,7 +60,7 @@ export const config = {
     };
   },
   get smtp() {
-    const host = process.env.SMTP_HOST;
+    const host = process.env.SMTP_HOST?.trim();
     return {
       enabled: Boolean(host),
       host: host || "",
@@ -69,6 +69,11 @@ export const config = {
       pass: process.env.SMTP_PASS || "",
       from: process.env.SMTP_FROM || "no-reply@example.com",
     };
+  },
+  /** Explicit opt-in self-verification for portfolio demo mode when SMTP is not configured.
+   *  ALWAYS false unless ALLOW_DEMO_EMAIL_VERIFICATION=true is explicitly set. */
+  get allowDemoEmailVerification() {
+    return process.env.ALLOW_DEMO_EMAIL_VERIFICATION === "true";
   },
   rate(name: "LOGIN" | "REGISTER" | "RESET" | "UPLOAD" | "PUBLIC"): number {
     const defaults = { LOGIN: 10, REGISTER: 10, RESET: 5, UPLOAD: 20, PUBLIC: 10 } as const;

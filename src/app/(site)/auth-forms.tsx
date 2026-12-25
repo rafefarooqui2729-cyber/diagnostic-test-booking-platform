@@ -84,8 +84,8 @@ export function RegisterForm() {
         if (busy) return;
         setBusy(true); setErr(null);
         try {
-          await api("/auth/register", { body: f });
-          toast.success("Account created. Check your email to verify your address.");
+          const r = await api<{ verificationEmailSent?: boolean; demoVerificationAvailable?: boolean }>("/auth/register", { body: f });
+          toast.success(r.message || "Account created.");
           router.push("/dashboard"); router.refresh();
         } catch (ex) { setErr(ex instanceof ApiClientError ? ex : new ApiClientError("Registration failed", 0)); setBusy(false); }
       }}>

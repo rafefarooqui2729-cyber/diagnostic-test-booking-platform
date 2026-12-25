@@ -6,7 +6,7 @@ import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorState, Input, Moda
 import { api, fmtDate, qs, useApi, useDebounced } from "@/lib/client";
 import { labelOf, ROLES } from "@/lib/constants";
 
-interface U { id: string; name: string; email: string; phone: string | null; role: string; status: string; designation: string | null; lastLoginAt: string | null; createdAt: string; isDemo: boolean }
+interface U { id: string; name: string; email: string; phone: string | null; role: string; status: string; designation: string | null; emailVerified: boolean; lastLoginAt: string | null; createdAt: string; isDemo: boolean }
 export default function Page() {
   const me = useApi<{ id: string; role: string }>("/auth/me");
   const isSuper = me.data?.role === "super_admin";
@@ -25,8 +25,8 @@ export default function Page() {
         <div className="border-b border-slate-100 p-4"><Input aria-label="Search users" placeholder="Search name, email or phone" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
         {loading && !data ? <TableSkeleton /> : error ? <ErrorState message={error.message} retry={reload} /> : !rows?.length ? <EmptyState title="No users found" /> : (
           <Table head={["Name", "Contact", "Role", "Status", "Last login", ""]}>
-            {rows.map((u) => <tr key={u.id}><Td className="font-medium">{u.name} {u.isDemo && <Badge>Demo</Badge>}{u.designation && <span className="block text-xs font-normal text-slate-500">{u.designation}</span>}</Td><Td>{u.email}<span className="block text-xs text-slate-500">{u.phone ?? "—"}</span></Td><Td>{labelOf(u.role)}</Td><Td><StatusBadge status={u.status} /></Td><Td>{fmtDate(u.lastLoginAt)}</Td>
-              <Td>{u.id !== me.data?.id && (u.role === "patient" || u.role === "staff" || isSuper) && <div className="flex gap-1"><Button size="sm" variant="secondary" onClick={() => setEdit(u)}>Edit</Button><Button size="sm" variant="ghost" onClick={() => setToggle(u)}>{u.status === "active" ? "Disable" : "Activate"}</Button></div>}</Td></tr>)}
+            {rows.map((u) => <tr key={u.id}><Td className="font-medium">{u.name} {u.isDemo && <Badge>Demo</Badge>}{!u.emailVerified && <Badge tone="amber">Unverified</Badge>}{u.designation && <span className="block text-xs font-normal text-slate-500">{u.designation}</span>}</Td><Td>{u.email}<span className="block text-xs text-slate-500">{u.phone ?? "—"}</span></Td><Td>{labelOf(u.role)}</Td><Td><StatusBadge status={u.status} /></Td><Td>{fmtDate(u.lastLoginAt)}</Td>
+              <Td>{u.id !== me.data?.id && (u.role === "patient" || u.role === "staff" || isSuper) && <div className="flex flex-wrap gap-1">{!u.emailVerified && <Button size="sm" variant="secondary" onClick={async () => { try { await api(`/admin/users/${u.id}`, { method: "PATCH", body: { emailVerified: true } }); toast.success("Email marked verified"); reload(); } catch (e) { toast.error(e instanceof Error ? e.message : "Failed to verify"); } }}>Verify email</Button>}<Button size="sm" variant="secondary" onClick={() => setEdit(u)}>Edit</Button><Button size="sm" variant="ghost" onClick={() => setToggle(u)}>{u.status === "active" ? "Disable" : "Activate"}</Button></div>}</Td></tr>)}
           </Table>
         )}
         <Pagination meta={meta} onPage={setPage} />

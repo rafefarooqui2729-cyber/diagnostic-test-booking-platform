@@ -6,7 +6,7 @@ import { FieldsForm } from "@/components/forms";
 import { Button, Card, CardHeader, ConfirmDialog, Input, PageHeader, Skeleton } from "@/components/ui";
 import { api, useApi } from "@/lib/client";
 
-interface P { name: string; email: string; phone: string | null; dateOfBirth: string | null; gender: string | null; notifyEmail: boolean; completion: number }
+interface P { name: string; email: string; phone: string | null; dateOfBirth: string | null; gender: string | null; notifyEmail: boolean; emailVerified: boolean; emailDeliveryConfigured?: boolean; completion: number }
 export default function Page() {
   const router = useRouter();
   const { data, reload } = useApi<P>("/profile");
@@ -15,7 +15,7 @@ export default function Page() {
   if (!data) return <Skeleton className="h-96" />;
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <PageHeader title="Profile" subtitle={`${data.email} · ${data.completion}% complete`} />
+      <PageHeader title="Profile" subtitle={`${data.email} · ${data.emailVerified ? "Email verified" : data.emailDeliveryConfigured ? "Email not verified" : "Email unverified (SMTP not configured)"} · ${data.completion}% complete`} />
       <Card><CardHeader title="Personal details" />
         <div className="p-5"><FieldsForm initial={{ ...data }} fields={[
           { name: "name", label: "Full name", required: true }, { name: "phone", label: "Phone", type: "text" },

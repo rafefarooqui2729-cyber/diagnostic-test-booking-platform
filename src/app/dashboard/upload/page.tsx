@@ -29,6 +29,7 @@ export default function UploadPage() {
   const pick = (f: File | undefined) => {
     setError("");
     if (!f) return;
+    if (f.size === 0) return setError("The selected file is empty.");
     const ok = /\.(jpe?g|png|pdf)$/i.test(f.name);
     if (!ok) return setError("Please choose a JPG, JPEG, PNG or PDF file.");
     if (f.size > MAX_MB * 1024 * 1024) return setError(`File is too large. Maximum size is ${MAX_MB} MB.`);

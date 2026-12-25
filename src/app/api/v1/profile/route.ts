@@ -6,6 +6,7 @@ import { json, parseBody, route } from "@/server/http";
 import { audit } from "@/server/notify";
 import { deleteAccount } from "@/server/services/auth";
 import { destroySession, sessionCookie, tokenFromCookieHeader } from "@/server/auth";
+import { config } from "@/server/config";
 import { dateSchema, nameSchema, phoneSchema } from "@/server/validators";
 import { and, isNull } from "drizzle-orm";
 
@@ -15,7 +16,14 @@ export const GET = route({}, async ({ user }) => {
   const [u] = await db.select(cols).from(users).where(eq(users.id, user.id));
   const [addr] = await db.select({ id: addresses.id }).from(addresses).where(and(eq(addresses.userId, user.id), isNull(addresses.deletedAt))).limit(1);
   const completion = [u.name, u.phone, u.dateOfBirth, u.gender, addr, u.emailVerified].filter(Boolean).length;
-  return { data: { ...u, completion: Math.round((completion / 6) * 100) } };
+  return {
+    data: {
+      ...u,
+      completion: Math.round((completion / 6) * 100),
+      emailDeliveryConfigured: config.smtp.enabled,
+      demoVerificationAvailable: !config.smtp.enabled && config.allowDemoEmailVerification,
+    },
+  };
 });
 
 const patch = z.object({
