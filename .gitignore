@@ -1,8 +1,14 @@
 storage/
 storage-test/
 .env
-.env.local
+.env.*
+!.env.example
+!.env.production.example
 .next/
 node_modules/
 test-results/
 *.tsbuildinfo
+*.dump
+*.sql.gz
+*.tar.gz
+*.zip

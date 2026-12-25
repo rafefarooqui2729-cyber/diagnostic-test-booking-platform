@@ -22,7 +22,15 @@ const pool = new Pool({
   connectionTimeoutMillis: 15_000,
   ...(explicitSsl || (urlRequiresSsl && !rejectUnauthorized) ? { ssl: { rejectUnauthorized } } : {}),
 });
-const client = await pool.connect();
+let client;
+try {
+  client = await pool.connect();
+} catch (e) {
+  const code = e && typeof e === "object" && "code" in e ? String(e.code) : "unknown";
+  console.error(`[migrate] database connection failed (code=${code}). Check DATABASE_URL (on Render Free, use the Supabase Session Pooler URI with URL-encoded password).`);
+  await pool.end().catch(() => {});
+  process.exit(1);
+}
 try {
   await client.query("begin");
   await client.query("select pg_advisory_xact_lock(hashtext('carepoint:schema_migrations'))");

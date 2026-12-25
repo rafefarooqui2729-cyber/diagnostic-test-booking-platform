@@ -221,6 +221,27 @@ describe("Supabase encrypted storage adapter", () => {
     expect((await call(reportGet, { cookie: patient, params: { id: targetOrder } })).status).toBe(403);
   });
 
+  it("allows importing @/db without DATABASE_URL at build time and still validates at runtime", async () => {
+    const prev = env.DATABASE_URL;
+    const prevPool = (globalThis as { __arenaNextJsPostgresqlPool?: unknown }).__arenaNextJsPostgresqlPool;
+    const prevDb = (globalThis as { __arenaNextJsPostgresqlDb?: unknown }).__arenaNextJsPostgresqlDb;
+    try {
+      delete env.DATABASE_URL;
+      delete (globalThis as { __arenaNextJsPostgresqlPool?: unknown }).__arenaNextJsPostgresqlPool;
+      delete (globalThis as { __arenaNextJsPostgresqlDb?: unknown }).__arenaNextJsPostgresqlDb;
+      vi.resetModules();
+      const mod = await import("@/db");
+      expect(mod.db).toBeDefined();
+      expect(mod.pool).toBeDefined();
+      expect(() => mod.getPool()).toThrow("DATABASE_URL is required");
+      expect(() => mod.getDb()).toThrow("DATABASE_URL is required");
+    } finally {
+      env.DATABASE_URL = prev;
+      (globalThis as { __arenaNextJsPostgresqlPool?: unknown }).__arenaNextJsPostgresqlPool = prevPool;
+      (globalThis as { __arenaNextJsPostgresqlDb?: unknown }).__arenaNextJsPostgresqlDb = prevDb;
+    }
+  });
+
   it("verifies SHA-256 integrity of decrypted prescription files on download", async () => {
     useSupabase();
     const patient = await loginAs("patient@example.com");

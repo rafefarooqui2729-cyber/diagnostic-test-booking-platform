@@ -45,7 +45,9 @@ DATABASE_URL="<supabase-connection-uri>" npm run db:migrate
 
 ## Render Free deployment steps
 
-`render.yaml` is a Blueprint for a **Free** Node Web Service (no paid disk needed).
+`render.yaml` is a Blueprint for a **Free** Node Web Service (no paid disk needed). If you instead create a **Web Service** manually in Render Dashboard, Render auto-detects `Dockerfile` (both **Node** and **Docker** runtimes build cleanly with **no build-time secrets**).
+
+> **Important (Docker runtime):** When Render runs `Dockerfile`, `deploy/entrypoint.sh` automatically executes `node /app/deploy/migrate.mjs` on startup before launching Next.js. Therefore `DATABASE_URL` must be set to a valid Supabase **Session Pooler** URI before the service can become healthy. Set `RUN_MIGRATIONS_ON_START=false` only if you want to skip startup migrations.
 
 1. Push this project to GitHub/GitLab (ensure `.env` is not committed; it is git-ignored).
 2. Render Dashboard → **New → Blueprint** → connect the repository. Render reads `render.yaml`:
