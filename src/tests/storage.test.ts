@@ -8,7 +8,7 @@ import { GET as rxFile } from "@/app/api/v1/prescriptions/[id]/file/route";
 import { POST as reportUpload } from "@/app/api/v1/admin/orders/[id]/report/route";
 import { GET as reportGet } from "@/app/api/v1/orders/[id]/report/route";
 import { config } from "@/server/config";
-import { classifySupabaseKey, createSecretKeyFetch, getSupabaseAdmin, resetSupabaseClientCache } from "@/server/supabase";
+import { classifySupabaseKey, createSecretKeyFetch, getSupabaseAdmin, normalizeSupabaseProjectUrl, resetSupabaseClientCache } from "@/server/supabase";
 import { newStorageKey, safeKey, storage, validateUpload } from "@/server/storage";
 import { resetDatabase, seedDemo } from "@/server/seed";
 import { call, loginAs, pdfBuffer, rxForm } from "./helpers";
@@ -180,6 +180,55 @@ describe("Supabase encrypted storage adapter", () => {
     await expect(storage.put(key, pdfBuffer("mime"))).rejects.toMatchObject({ status: 502, message: expect.stringMatching(/file type/i) });
     state.putError = { message: "The object exceeded the maximum allowed size", status: 413, statusCode: "413", code: "EntityTooLarge" };
     await expect(storage.put(key, pdfBuffer("big"))).rejects.toMatchObject({ status: 413 });
+    state.putError = { message: "Invalid path specified in request URL", status: 400, statusCode: "400", code: "PGRST125" };
+    await expect(storage.put(key, pdfBuffer("bad-url"))).rejects.toMatchObject({ status: 502, message: expect.stringMatching(/URL is misconfigured/i) });
+  });
+
+  it("normalizes accidental /rest/v1 suffixes on SUPABASE_URL so uploads hit /storage/v1/object/", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(normalizeSupabaseProjectUrl("https://proj.supabase.co", true)).toBe("https://proj.supabase.co");
+    expect(normalizeSupabaseProjectUrl("https://proj.supabase.co/", true)).toBe("https://proj.supabase.co");
+    expect(normalizeSupabaseProjectUrl("https://proj.supabase.co/rest/v1", true)).toBe("https://proj.supabase.co");
+    expect(normalizeSupabaseProjectUrl("https://proj.supabase.co/rest/v1/", true)).toBe("https://proj.supabase.co");
+    expect(normalizeSupabaseProjectUrl("https://proj.supabase.co/storage/v1/", true)).toBe("https://proj.supabase.co");
+    expect(warnSpy).toHaveBeenCalled();
+    expect(String(warnSpy.mock.calls[0]?.[0] ?? "")).not.toContain("proj.supabase.co");
+
+    // Reject arbitrary subpaths, credentials, query strings, and HTTP in production
+    expect(() => normalizeSupabaseProjectUrl("https://proj.supabase.co/custom/path", true)).toThrow(/base Supabase project URL/i);
+    expect(() => normalizeSupabaseProjectUrl("https://proj.supabase.co?foo=1", true)).toThrow(/query parameters/i);
+    expect(() => normalizeSupabaseProjectUrl("https://user:pass@proj.supabase.co", true)).toThrow(/credentials/i);
+    expect(() => normalizeSupabaseProjectUrl("not-a-url", true)).toThrow(/invalid/i);
+    expect(() => normalizeSupabaseProjectUrl("http://proj.supabase.co", true)).toThrow(/HTTPS/i);
+
+    // End-to-end URL + header check using the real @supabase/supabase-js client
+    const actual = await vi.importActual<typeof import("@supabase/supabase-js")>("@supabase/supabase-js");
+    let capturedUrl = "";
+    let capturedHeaders: Headers | undefined;
+    const baseUrl = normalizeSupabaseProjectUrl("https://proj.supabase.co/rest/v1/", true);
+    const client = actual.createClient(baseUrl, "sb_secret_test_only", {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: {
+        fetch: createSecretKeyFetch("sb_secret_test_only", async (input, init) => {
+          capturedUrl = String(input);
+          capturedHeaders = new Headers(init?.headers);
+          return new Response(JSON.stringify({ Key: "diagnostic-private-files/prescriptions/ok.bin" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }),
+      },
+    });
+    const key = newStorageKey("prescriptions");
+    const { error } = await client.storage.from("diagnostic-private-files").upload(key, new Uint8Array([1, 2, 3]), {
+      upsert: true,
+      contentType: "application/octet-stream",
+    });
+    expect(error).toBeNull();
+    expect(capturedUrl).toBe(`https://proj.supabase.co/storage/v1/object/diagnostic-private-files/${key}`);
+    expect(capturedUrl).not.toContain("/rest/v1");
+    expect(capturedHeaders?.get("apikey")).toBe("sb_secret_test_only");
+    expect(capturedHeaders?.get("authorization")).toBeNull();
   });
 
   it("supports sb_secret_ keys safely without Bearer header and rejects sb_publishable_ keys", async () => {

@@ -44,6 +44,43 @@ export function createSecretKeyFetch(secretKey: string, baseFetch: typeof fetch 
   };
 }
 
+const SUPABASE_SERVICE_PATH_RE = /^\/(?:rest|storage|auth|functions|graphql|realtime)\/v1(?:\/.*)?$/i;
+
+let warnedSubpath = false;
+
+/** Normalizes SUPABASE_URL to the bare project origin so supabase-js always targets
+ *  `/storage/v1/object/...` and never accidentally hits PostgREST (`/rest/v1/...` -> PGRST125).
+ *  Never includes the raw URL or any secret in thrown errors or warnings. */
+export function normalizeSupabaseProjectUrl(rawUrl: string, isProd: boolean): string {
+  const trimmed = rawUrl.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new ApiError(503, "Private document storage URL is invalid");
+  }
+  if (parsed.protocol !== "https:" && (isProd || parsed.protocol !== "http:")) {
+    throw new ApiError(
+      503,
+      isProd ? "Private document storage requires HTTPS in production" : "Private document storage URL must use HTTP or HTTPS",
+    );
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new ApiError(503, "Private document storage URL must not contain credentials, query parameters, or fragments");
+  }
+  if (parsed.pathname === "/" || parsed.pathname === "") {
+    return parsed.origin;
+  }
+  if (SUPABASE_SERVICE_PATH_RE.test(parsed.pathname)) {
+    if (!warnedSubpath) {
+      warnedSubpath = true;
+      console.warn("[storage:supabase] SUPABASE_URL included a service path suffix; using the base project origin instead. Remove /rest/v1 or /storage/v1 from SUPABASE_URL.");
+    }
+    return parsed.origin;
+  }
+  throw new ApiError(503, "Private document storage URL must be the base Supabase project URL");
+}
+
 let cached: SupabaseAdminClient | null = null;
 let cachedKey = "";
 
@@ -53,16 +90,14 @@ export function getSupabaseAdmin(): SupabaseAdminClient {
   if (!url || !serviceRoleKey || !bucket) {
     throw new ApiError(503, "Private document storage is not configured");
   }
-  if (config.isProd && !url.startsWith("https://")) {
-    throw new ApiError(503, "Private document storage requires HTTPS in production");
-  }
+  const projectUrl = normalizeSupabaseProjectUrl(url, config.isProd);
   const keyKind = classifySupabaseKey(serviceRoleKey);
   if (keyKind === "publishable") {
     throw new ApiError(503, "Private document storage requires a server-side secret key, not a publishable key");
   }
-  const signature = `${url}:${serviceRoleKey}`;
+  const signature = `${projectUrl}:${serviceRoleKey}`;
   if (cached && cachedKey === signature) return cached;
-  cached = createClient(url, serviceRoleKey, {
+  cached = createClient(projectUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: {
       headers: { "x-client-info": "carepoint-server" },
@@ -77,4 +112,5 @@ export function getSupabaseAdmin(): SupabaseAdminClient {
 export function resetSupabaseClientCache() {
   cached = null;
   cachedKey = "";
+  warnedSubpath = false;
 }

@@ -30,7 +30,7 @@ See the dedicated step-by-step guide in [`docs/SUPABASE_SETUP.md`](./SUPABASE_SE
    - Supports **both** the newer **`sb_secret_...`** secret API key and the legacy JWT **`service_role`** key (`eyJ...`). For `sb_secret_...`, `src/server/supabase.ts` sends the key ONLY in `apikey` (never as `Authorization: Bearer`) for Storage compatibility; `sb_publishable_...` keys are rejected (`503`).
    - Server-side only; set as `SUPABASE_SERVICE_ROLE_KEY` in Render dashboard secrets.
    - Never prefix with `NEXT_PUBLIC_`, never import `src/server/supabase.ts` in client components, never log it.
-   - `SUPABASE_URL` = *Project URL* (`https://<project-ref>.supabase.co`; HTTPS is enforced in production).
+   - `SUPABASE_URL` = bare *Project URL* (`https://<project-ref>.supabase.co` — **no** `/rest/v1`, `/storage/v1`, or trailing paths; HTTPS is enforced in production).
 4. **Optional SMTP & Demo Verification** – configure `SMTP_*` with any provider if real verification/reset emails are needed. Without SMTP, no emails are sent and registration/dashboard honestly report that email delivery is unavailable. Leave `ALLOW_DEMO_EMAIL_VERIFICATION=false` in strict production (admins can manually verify users in **Admin → Users**); set `ALLOW_DEMO_EMAIL_VERIFICATION=true` only on an intentional no-SMTP portfolio demo with fictional accounts.
 5. **Razorpay** – leave all `RAZORPAY_*` blank (online payment disabled; cash/pay-at-lab work).
 

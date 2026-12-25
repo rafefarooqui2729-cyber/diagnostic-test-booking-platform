@@ -56,7 +56,8 @@ Go to *Storage* in the Supabase Dashboard and verify your bucket:
 
 Go to *Project Settings → API* (or *API Keys*):
 
-- **`SUPABASE_URL`** — Project URL (`https://<project-ref>.supabase.co`). Must start with `https://` in production.
+- **`SUPABASE_URL`** — **bare** Project URL (`https://<project-ref>.supabase.co`). Must start with `https://` in production.
+  - **Do NOT include** `/rest/v1`, `/storage/v1`, or `/auth/v1`. Including `/rest/v1` routes Storage uploads to PostgREST (`PGRST125`). (The server now normalizes accidental Supabase service path suffixes to the project origin and logs a warning, but you should still store the clean base URL.)
 - **`SUPABASE_SERVICE_ROLE_KEY`** — supports **both** the newer **`sb_secret_...`** secret API key and the legacy JWT **`service_role`** key (`eyJ...`).
   - When `sb_secret_...` is used, `src/server/supabase.ts` automatically sends it **only** in the `apikey` header (never as `Authorization: Bearer sb_secret_...`), fixing compatibility with Supabase Storage.
   - `sb_publishable_...` / `anon` keys are **explicitly rejected** (`503`) because private bucket writes require a server-side secret key.

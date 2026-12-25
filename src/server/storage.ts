@@ -49,6 +49,9 @@ function classifyStorageError(error: { message?: string; status?: number; status
   const statusNum = Number(error?.status ?? error?.statusCode ?? 0);
   const code = String(error?.code || error?.statusCode || error?.status || "unknown");
   const msg = error?.message ?? "";
+  if (/^PGRST\d+$/i.test(code) || /invalid path specified in request url/i.test(msg)) {
+    return { code, reason: "invalid_storage_url", status: 502, clientMessage: "Document storage URL is misconfigured. Please contact the administrator." };
+  }
   if (statusNum === 401 || statusNum === 403 || code === "AccessDenied" || code === "InvalidJWT" || /unauthori[sz]ed|invalid.*key|invalid jwt|access denied|row-level security/i.test(msg)) {
     return { code, reason: "auth_or_policy", status: 502, clientMessage: "Document storage authentication failed. Please contact the administrator." };
   }
