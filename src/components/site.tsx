@@ -16,6 +16,7 @@ export const NAV = [
 export async function SiteHeader() {
   const [user, lab] = await Promise.all([currentUser(), getLab()]);
   const dash = user ? homeFor(user.role) : null;
+  const dashLabel = user ? (user.role === "patient" ? "My dashboard" : user.role === "staff" ? "Staff Portal" : "Admin Panel") : "My dashboard";
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
@@ -28,7 +29,7 @@ export async function SiteHeader() {
         </nav>
         <div className="hidden items-center gap-2 lg:flex">
           {dash ? (
-            <Link href={dash} className="rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white hover:bg-brand-900">My dashboard</Link>
+            <Link href={dash} className="rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white hover:bg-brand-900">{dashLabel}</Link>
           ) : (
             <>
               <Link href="/login" className="rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Log in</Link>
@@ -36,7 +37,7 @@ export async function SiteHeader() {
             </>
           )}
         </div>
-        <MobileNav links={NAV} dash={dash} />
+        <MobileNav links={NAV} dash={dash} dashLabel={dashLabel} />
       </div>
     </header>
   );

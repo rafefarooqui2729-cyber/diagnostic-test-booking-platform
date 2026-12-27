@@ -27,6 +27,23 @@ describe("login form", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard/upload"));
     expect(fetchMock).toHaveBeenCalledWith("/api/v1/auth/login", expect.objectContaining({ method: "POST", body: JSON.stringify({ email: "patient@example.com", password: "Demo@12345" }) }));
   });
+  it("redirects super_admin straight to /admin even when ?next=/dashboard/upload is present", async () => {
+    const { LoginForm, resolvePostLoginTarget } = await import("@/app/(site)/auth-forms");
+    expect(resolvePostLoginTarget("super_admin", "/dashboard/upload")).toBe("/admin");
+    expect(resolvePostLoginTarget("super_admin", "/admin/users")).toBe("/admin/users");
+    expect(resolvePostLoginTarget("admin", "/dashboard")).toBe("/admin");
+    expect(resolvePostLoginTarget("staff", "/dashboard")).toBe("/staff");
+    expect(resolvePostLoginTarget("patient", "/dashboard/upload")).toBe("/dashboard/upload");
+    expect(resolvePostLoginTarget("patient", "//evil.example")).toBe("/dashboard");
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => jsonResponse({ success: true, data: { role: "super_admin" } }));
+    render(<LoginForm />);
+    await userEvent.type(screen.getByLabelText("Email"), "owner@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "Str0ng!Passw0rd");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/admin"));
+  });
+
   it("shows the server error and never redirects on failure", async () => {
     const { LoginForm } = await import("@/app/(site)/auth-forms");
     vi.spyOn(globalThis, "fetch").mockImplementation(() => jsonResponse({ success: false, message: "Invalid email or password" }, 401));

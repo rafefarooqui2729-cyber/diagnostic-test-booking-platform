@@ -41,6 +41,16 @@ function Rules({ pw }: { pw: string }) {
 
 const homeFor = (role: string) => (role === "patient" ? "/dashboard" : role === "staff" ? "/staff" : "/admin");
 
+/** Honors ?next= only for safe relative paths within the signed-in user's own portal (or public catalog).
+ *  Prevents a super_admin/admin who opened /login?next=/dashboard/upload from being sent to the patient portal. */
+export function resolvePostLoginTarget(role: string, next: string | null): string {
+  const home = homeFor(role);
+  if (!next || !next.startsWith("/") || next.startsWith("//")) return home;
+  if (next === home || next.startsWith(home + "/") || next.startsWith(home + "?")) return next;
+  if (next.startsWith("/tests") || next.startsWith("/packages") || next.startsWith("/service-areas")) return next;
+  return home;
+}
+
 export function LoginForm() {
   const sp = useSearchParams();
   const router = useRouter();
@@ -56,8 +66,7 @@ export function LoginForm() {
         setBusy(true); setErr("");
         try {
           const r = await api<{ role: string }>("/auth/login", { body: { email, password } });
-          const next = sp.get("next");
-          const target = next && next.startsWith("/") && !next.startsWith("//") ? next : homeFor(r.data.role);
+          const target = resolvePostLoginTarget(r.data.role, sp.get("next"));
           router.push(target); router.refresh();
         } catch (ex) { setErr(ex instanceof Error ? ex.message : "Sign in failed"); setBusy(false); }
       }}>
