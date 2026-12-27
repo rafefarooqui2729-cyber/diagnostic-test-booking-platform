@@ -162,6 +162,40 @@ describe("authentication", () => {
     expect((auditRows.rows[0] as { c: number }).c).toBeGreaterThan(0);
   });
 
+  it("enforces staff_admin portal role restrictions without issuing a patient session or changing roles", async () => {
+    // Patients are denied on the Admin/Staff portal with NO session cookie and NO role change
+    const denied = await call(login, { body: { email: "patient@example.com", password: "Demo@12345", portal: "staff_admin" } });
+    expect(denied.status).toBe(403);
+    expect(denied.headers.get("set-cookie")).toBeNull();
+    expect(denied.body.message).toMatch(/access denied/i);
+    const [pRow] = await db.select({ role: users.role }).from(users).where(eq(users.email, "patient@example.com"));
+    expect(pRow.role).toBe("patient");
+    const deniedAudit = await db.execute(`select count(*)::int c from audit_logs where action = 'auth.admin_login_denied'`);
+    expect((deniedAudit.rows[0] as { c: number }).c).toBeGreaterThan(0);
+
+    // Wrong password on staff_admin portal still returns generic 401 (no role enumeration)
+    const bad = await call(login, { body: { email: "patient@example.com", password: "Wrong@12345x", portal: "staff_admin" } });
+    expect(bad.status).toBe(401);
+    expect(bad.body.message).toBe("Invalid email or password");
+
+    // Authorized roles succeed with HttpOnly session cookies
+    for (const [email, expectedRole] of [
+      ["superadmin@example.com", "super_admin"],
+      ["admin@example.com", "admin"],
+      ["staff@example.com", "staff"],
+    ] as const) {
+      const ok = await call(login, { body: { email, password: "Demo@12345", portal: "staff_admin" } });
+      expect(ok.status).toBe(200);
+      expect(ok.body.data.role).toBe(expectedRole);
+      expect(ok.headers.get("set-cookie")).toMatch(/HttpOnly/i);
+    }
+
+    // Normal patient login remains completely unchanged
+    const pat = await call(login, { body: { email: "patient@example.com", password: "Demo@12345" } });
+    expect(pat.status).toBe(200);
+    expect(pat.body.data.role).toBe("patient");
+  });
+
   it("denies patients access to the admin dashboard API", async () => {
     const cookie = await loginAs("patient@example.com");
     expect((await call(adminStats, { cookie })).status).toBe(403);

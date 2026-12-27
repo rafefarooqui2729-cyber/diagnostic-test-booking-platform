@@ -1,4 +1,4 @@
-import { HeartPulse, Mail, MapPin, Phone } from "lucide-react";
+import { HeartPulse, Mail, MapPin, Phone, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { currentUser, homeFor } from "@/server/guard";
 import { getLab } from "@/server/settings";
@@ -32,6 +32,10 @@ export async function SiteHeader() {
             <Link href={dash} className="rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white hover:bg-brand-900">{dashLabel}</Link>
           ) : (
             <>
+              <Link href="/admin/login" className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-brand-800">
+                <ShieldCheck className="h-3.5 w-3.5 text-teal-600" />
+                Admin / Staff
+              </Link>
               <Link href="/login" className="rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100">Log in</Link>
               <Link href="/dashboard/upload" className="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700">Upload prescription</Link>
             </>
@@ -57,7 +61,7 @@ export async function SiteFooter() {
         <div>
           <p className="text-sm font-semibold text-white">Explore</p>
           <ul className="mt-3 space-y-2 text-sm">
-            {[...NAV, { href: "/faq", label: "FAQ" }, { href: "/privacy", label: "Privacy Policy" }, { href: "/terms", label: "Terms & Conditions" }].map((n) => (
+            {[...NAV, { href: "/faq", label: "FAQ" }, { href: "/admin/login", label: "Admin / Staff Login" }, { href: "/privacy", label: "Privacy Policy" }, { href: "/terms", label: "Terms & Conditions" }].map((n) => (
               <li key={n.href}><Link href={n.href} className="text-brand-200 hover:text-white">{n.label}</Link></li>
             ))}
           </ul>

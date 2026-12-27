@@ -1,5 +1,5 @@
 "use client";
-import { Check, Eye, EyeOff, X } from "lucide-react";
+import { ArrowLeft, Check, Eye, EyeOff, Lock, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -76,7 +76,108 @@ export function LoginForm() {
         <Button type="submit" className="w-full" loading={busy}>Sign in</Button>
         <p className="text-center text-sm"><Link href="/forgot-password" className="text-brand-700 hover:underline">Forgot your password?</Link></p>
       </form>
+      <div className="mt-6 border-t border-slate-100 pt-4 text-center">
+        <p className="text-xs text-slate-500">Laboratory administrator or collection staff?</p>
+        <Link href="/admin/login" className="mt-1.5 inline-flex items-center gap-1.5 text-sm font-medium text-brand-800 hover:text-brand-950 hover:underline">
+          <ShieldCheck className="h-4 w-4 text-teal-600" />
+          Admin / Staff Login
+        </Link>
+      </div>
     </AuthCard>
+  );
+}
+
+export function AdminLoginForm({ signedInPatientEmail }: { signedInPatientEmail?: string | null }) {
+  const sp = useSearchParams();
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [denied, setDenied] = useState(false);
+
+  return (
+    <div className="mx-auto flex min-h-[75vh] max-w-md flex-col justify-center px-4 py-12">
+      <Card className="overflow-hidden border-brand-100 shadow-md">
+        <div className="bg-gradient-to-br from-brand-950 via-brand-900 to-brand-800 px-7 py-6 text-white">
+          <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-teal-200 ring-1 ring-white/15">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Authorized Personnel Only
+          </div>
+          <h1 className="mt-3 text-2xl font-semibold tracking-tight">Admin &amp; Staff Portal</h1>
+          <p className="mt-1 text-sm text-brand-100">Sign in to manage prescription reviews, quotations, collections, and laboratory operations.</p>
+        </div>
+        <div className="p-7">
+          {signedInPatientEmail && (
+            <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+              You are currently signed in as a patient (<span className="font-medium">{signedInPatientEmail}</span>). Signing in below with an authorized staff or admin account will switch your session.
+            </div>
+          )}
+          <form
+            className="space-y-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (busy) return;
+              setBusy(true);
+              setErr("");
+              setDenied(false);
+              try {
+                const r = await api<{ role: string }>("/auth/login", {
+                  body: { email, password, portal: "staff_admin" },
+                });
+                const role = r.data.role;
+                if (role !== "super_admin" && role !== "admin" && role !== "staff") {
+                  setDenied(true);
+                  setErr("Access denied. This portal is for laboratory administrators and collection staff only. Please use Patient Login.");
+                  setBusy(false);
+                  return;
+                }
+                const target = resolvePostLoginTarget(role, sp.get("next"));
+                router.push(target);
+                router.refresh();
+              } catch (ex) {
+                const isDenied = ex instanceof ApiClientError && ex.status === 403;
+                setDenied(isDenied);
+                setErr(ex instanceof Error ? ex.message : "Sign in failed");
+                setBusy(false);
+              }
+            }}
+          >
+            <Input label="Work email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <PasswordInput label="Password" value={password} onChange={setPassword} autoComplete="current-password" />
+            {err && (
+              <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+                <p>{err}</p>
+                {denied && (
+                  <Link href="/login" className="mt-1.5 inline-block text-xs font-semibold text-brand-800 underline">
+                    Go to Patient Login
+                  </Link>
+                )}
+              </div>
+            )}
+            <Button type="submit" className="w-full" loading={busy}>
+              Sign in to Portal
+            </Button>
+          </form>
+          <div className="mt-5 flex items-center justify-center gap-1.5 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            <Lock className="h-3.5 w-3.5 text-slate-400" />
+            <span>Protected by role-based access control &amp; audit logging</span>
+          </div>
+          <p className="mt-4 text-center text-xs text-slate-500">
+            Staff and admin accounts are provisioned by a Super Admin. Public admin registration is disabled.
+          </p>
+        </div>
+      </Card>
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2 px-1 text-sm text-slate-600">
+        <Link href="/login" className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline">
+          <ArrowLeft className="h-4 w-4" />
+          Patient Login
+        </Link>
+        <Link href="/" className="hover:text-brand-800 hover:underline">
+          Back to website
+        </Link>
+      </div>
+    </div>
   );
 }
 

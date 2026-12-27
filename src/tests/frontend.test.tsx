@@ -44,6 +44,41 @@ describe("login form", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/admin"));
   });
 
+  it("AdminLoginForm routes admin/super_admin to /admin, staff to /staff, and denies patients clearly", async () => {
+    const { AdminLoginForm } = await import("@/app/(site)/auth-forms");
+
+    // Patient rejected with clear access denied message + Patient Login link
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce(() =>
+      jsonResponse({ success: false, message: "Access denied. This portal is for laboratory administrators and collection staff only. Please use Patient Login." }, 403),
+    );
+    const { unmount } = render(<AdminLoginForm />);
+    await userEvent.type(screen.getByLabelText("Work email"), "patient@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "Demo@12345");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in to Portal" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/access denied/i);
+    expect(screen.getByRole("link", { name: "Go to Patient Login" }).getAttribute("href")).toBe("/login");
+    expect(push).not.toHaveBeenCalled();
+    unmount();
+
+    // Staff redirected to /staff
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce(() => jsonResponse({ success: true, data: { role: "staff" } }));
+    const rStaff = render(<AdminLoginForm />);
+    await userEvent.type(screen.getByLabelText("Work email"), "staff@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "Demo@12345");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in to Portal" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/staff"));
+    rStaff.unmount();
+    push.mockReset();
+
+    // Super Admin redirected to /admin (ignoring ?next=/dashboard/upload from mock)
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce(() => jsonResponse({ success: true, data: { role: "super_admin" } }));
+    render(<AdminLoginForm />);
+    await userEvent.type(screen.getByLabelText("Work email"), "owner@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "Str0ng!Passw0rd");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in to Portal" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/admin"));
+  });
+
   it("shows the server error and never redirects on failure", async () => {
     const { LoginForm } = await import("@/app/(site)/auth-forms");
     vi.spyOn(globalThis, "fetch").mockImplementation(() => jsonResponse({ success: false, message: "Invalid email or password" }, 401));
