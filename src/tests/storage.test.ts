@@ -333,6 +333,35 @@ describe("Supabase encrypted storage adapter", () => {
     }
   });
 
+  it("handles idle pg.Pool errors without crashing the server and reports safe health diagnostics", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const prevPool = (globalThis as { __arenaNextJsPostgresqlPool?: unknown }).__arenaNextJsPostgresqlPool;
+    const prevDb = (globalThis as { __arenaNextJsPostgresqlDb?: unknown }).__arenaNextJsPostgresqlDb;
+    try {
+      delete (globalThis as { __arenaNextJsPostgresqlPool?: unknown }).__arenaNextJsPostgresqlPool;
+      delete (globalThis as { __arenaNextJsPostgresqlDb?: unknown }).__arenaNextJsPostgresqlDb;
+      vi.resetModules();
+      const mod = await import("@/db");
+      const freshPool = mod.getPool();
+      expect(freshPool.listenerCount("error")).toBeGreaterThan(0);
+      expect(() => freshPool.emit("error", Object.assign(new Error("secret://user:pw@host"), { code: "57P01" }))).not.toThrow();
+      const logged = errSpy.mock.calls.map((c) => String(c[0])).join(" ");
+      expect(logged).toContain("57P01");
+      expect(logged).not.toContain("secret://");
+      await freshPool.end();
+    } finally {
+      (globalThis as { __arenaNextJsPostgresqlPool?: unknown }).__arenaNextJsPostgresqlPool = prevPool;
+      (globalThis as { __arenaNextJsPostgresqlDb?: unknown }).__arenaNextJsPostgresqlDb = prevDb;
+    }
+
+    const { GET: healthGet } = await import("@/app/api/health/route");
+    const res = await healthGet();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ ok: true, db: "ok" });
+    expect(JSON.stringify(body)).not.toMatch(/DATABASE_URL|SUPABASE_SERVICE_ROLE_KEY|postgres(ql)?:\/\/|sb_secret_/i);
+  });
+
   it("verifies SHA-256 integrity of decrypted prescription files on download", async () => {
     useSupabase();
     const patient = await loginAs("patient@example.com");

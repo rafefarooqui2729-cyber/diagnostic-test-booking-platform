@@ -20,7 +20,13 @@ const pool = new Pool({
   connectionString: url,
   max: 2,
   connectionTimeoutMillis: 15_000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10_000,
   ...(explicitSsl || (urlRequiresSsl && !rejectUnauthorized) ? { ssl: { rejectUnauthorized } } : {}),
+});
+pool.on("error", (err) => {
+  const code = err && typeof err === "object" && "code" in err ? String(err.code) : "unknown";
+  console.error(`[migrate:pool] idle client error (code=${code})`);
 });
 let client;
 try {

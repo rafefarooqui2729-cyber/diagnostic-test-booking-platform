@@ -29,13 +29,23 @@ function createPool(): Pool {
   if (!databaseUrl) {
     throw new Error("DATABASE_URL is required");
   }
-  return new Pool({
+  const created = new Pool({
     connectionString: databaseUrl,
     max: poolMax(),
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
+    query_timeout: 15_000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
     ...sslConfig(databaseUrl),
   });
+  // Without an 'error' listener, an idle client disconnect from Supabase Pooler crashes the Node process (502).
+  // Log only the error code — never DATABASE_URL, credentials, or query contents.
+  created.on("error", (err) => {
+    const code = (err as { code?: string })?.code || "unknown";
+    console.error(`[db:pool] idle client error (code=${String(code)})`);
+  });
+  return created;
 }
 
 /** Lazily create the shared PostgreSQL pool so Next.js builds never require DATABASE_URL at import time. */
