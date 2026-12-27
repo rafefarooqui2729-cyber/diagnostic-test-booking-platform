@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FieldsForm } from "@/components/forms";
@@ -77,6 +77,44 @@ describe("login form", () => {
     await userEvent.type(screen.getByLabelText("Password"), "Str0ng!Passw0rd");
     await userEvent.click(screen.getByRole("button", { name: "Sign in to Portal" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/admin"));
+  });
+
+  it("DemoCredentials displays Patient, Staff, and Admin accounts, warning notice, and copies values", async () => {
+    const { DemoCredentials } = await import("@/components/demo-credentials");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(<DemoCredentials password="Demo@12345" highlight="patient" />);
+    expect(screen.getByText("Demo Login Credentials")).toBeTruthy();
+    expect(screen.getByText("Demo accounts are for testing only. Do not upload real patient information.")).toBeTruthy();
+    expect(screen.getByText("patient@example.com")).toBeTruthy();
+    expect(screen.getByText("staff@example.com")).toBeTruthy();
+    expect(screen.getByText("admin@example.com")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy email for Patient" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("patient@example.com"));
+    fireEvent.click(screen.getByRole("button", { name: "Copy password for Lab Admin" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("Demo@12345"));
+    fireEvent.click(screen.getByRole("button", { name: "Copy email for Collection Staff" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("staff@example.com"));
+  });
+
+  it("keeps demoLoginEnabled disabled in production unless ALLOW_DEMO_LOGIN=true", async () => {
+    const { config } = await import("@/server/config");
+    const env = process.env as Record<string, string | undefined>;
+    const prevNodeEnv = env.NODE_ENV;
+    const prevDemo = env.ALLOW_DEMO_LOGIN;
+    try {
+      env.NODE_ENV = "production";
+      delete env.ALLOW_DEMO_LOGIN;
+      expect(config.demoLoginEnabled).toBe(false);
+      env.ALLOW_DEMO_LOGIN = "false";
+      expect(config.demoLoginEnabled).toBe(false);
+      env.ALLOW_DEMO_LOGIN = "true";
+      expect(config.demoLoginEnabled).toBe(true);
+    } finally {
+      env.NODE_ENV = prevNodeEnv;
+      if (prevDemo === undefined) delete env.ALLOW_DEMO_LOGIN; else env.ALLOW_DEMO_LOGIN = prevDemo;
+    }
   });
 
   it("shows the server error and never redirects on failure", async () => {

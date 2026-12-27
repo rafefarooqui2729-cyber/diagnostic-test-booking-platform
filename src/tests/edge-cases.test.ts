@@ -179,5 +179,8 @@ describe("administrative boundaries", () => {
     const r = spawnSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "src/server/seed/run.ts"], { env, encoding: "utf8", timeout: 30000 });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("Refusing to seed demo accounts in production");
+    const r2 = spawnSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "src/server/seed/run.ts", "--accounts-only"], { env, encoding: "utf8", timeout: 30000 });
+    expect(r2.status).toBe(1);
+    expect(r2.stderr).toContain("Refusing to seed demo accounts in production");
   });
 });

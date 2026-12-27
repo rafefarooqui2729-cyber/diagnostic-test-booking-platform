@@ -75,6 +75,14 @@ export const config = {
   get allowDemoEmailVerification() {
     return process.env.ALLOW_DEMO_EMAIL_VERIFICATION === "true";
   },
+  /** True only in non-production development OR when ALLOW_DEMO_LOGIN=true is explicitly set. */
+  get demoLoginEnabled() {
+    return !this.isProd || process.env.ALLOW_DEMO_LOGIN === "true";
+  },
+  /** Fictional demo account password used strictly by the explicit demo seed script and gated demo card. */
+  get demoSeedPassword() {
+    return process.env.DEMO_SEED_PASSWORD || "Demo@12345";
+  },
   rate(name: "LOGIN" | "REGISTER" | "RESET" | "UPLOAD" | "PUBLIC"): number {
     const defaults = { LOGIN: 10, REGISTER: 10, RESET: 5, UPLOAD: 20, PUBLIC: 10 } as const;
     return num(`RATE_LIMIT_${name}_MAX`, defaults[name]);
